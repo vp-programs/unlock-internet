@@ -1,2 +1,35 @@
 # Never leave this file empty
 domain.example.abc
+wa.me
+whatsapp.net
+whatsapp.cc
+whatsapp.info
+whatsapp-plus.info
+whatsapp-plus.me
+whatsapp-plus.net
+whatsappbrand.com
+whatsapp.tv
+; twitter
+x.com
+api.x.com
+twitter.com
+api.tweetdeck.com
+abs.twimg.com
+pbs.twimg.com
+video.twimg.com
+t.co
+abs-0.twimg.com
+; Facebook
+facebook.com
+fbcdn.net
+fbsbx.com
+accountkit.com
+facebookauth.com
+facebook.net
+fb.com
+fb.me
+; Instagram
+static.cdninstagram.com
+instagram.feed.com
+cdninstagram.com
+instagram.com

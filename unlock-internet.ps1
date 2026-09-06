@@ -1971,7 +1971,7 @@ function Main {
         $auto = Get-AutoStartState
         $stA = Get-StateToken $auto
         $aVal = if ($auto) { "enabled (launch with Windows)" } else { "disabled" }
-        Write-MenuRow "4" "AUTOSTART" $stA.token "Green" $aVal "White" $null "" $null "toggle"
+        Write-MenuRow "4" "AUTOSTART" $stA.token $stA.color $aVal "White" $null "" $null "toggle"
         Write-MenuRow "5" "UAC" "" "" "minimize (no Y/N prompts)" "White" $null "" $null "apply" "Yellow"
         Write-C ""
         Write-Header "ZAPRET SETTINGS" "Magenta"
@@ -2150,15 +2150,20 @@ function Main {
 
 # ---------------------- Autostart: launch last config ----------------------
 function Invoke-AutoLaunch {
-    # launches the saved config from last config (zapret + tg-proxy always)
+    # launches only the services that were ON in the saved last config
     $last = Read-LastConfig
     $vals = Get-LastConfigValues
     if (-not $last) { return }
 
-    if ($vals.bat -and (Test-Path $vals.bat)) {
+    $zWant = [bool](Get-Prop $last "zapretRunning")
+    $tWant = [bool](Get-Prop $last "tgproxyRunning")
+
+    if ($zWant -and $vals.bat -and (Test-Path $vals.bat)) {
         try { [void](Start-Zapret ([string]$vals.bat)) } catch { }
     }
-    try { [void](Start-TgProxy $vals.host $vals.port $vals.secret) } catch { }
+    if ($tWant) {
+        try { [void](Start-TgProxy $vals.host $vals.port $vals.secret) } catch { }
+    }
 }
 
 # ---------------------- Autostart self-repair (move-proof) ----------------------

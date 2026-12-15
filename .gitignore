@@ -1,1 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# runtime artifacts
+*.flag
+*.log
+*.pid
+*.tmp
+*.temp
+
+# per-user marker of the last GitHub commit applied by the updater
+.version-gh
+
+# local distribution archive (kept on disk, not part of the repo)
+unlock_internet.rar
+
+# editor / OS noise
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# rust build artifacts
 target/

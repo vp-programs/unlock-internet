@@ -66,7 +66,10 @@ pub fn ping_one(idx: usize, banner: &dyn Fn()) {
     crate::ui::cls();
     banner();
     header(&format!("PING {}", name.to_uppercase()), CYAN);
-    write_c(&format!("   target : {}   (dns + tcp/443, best of 3)", host), GRAY);
+    write_c(
+        &format!("   target : {}   (dns + tcp/443, best of 3)", host),
+        GRAY,
+    );
     println!();
     let mut best: Option<PingRes> = None;
     let mut ok_count = 0;
@@ -151,7 +154,7 @@ pub fn ping_all(banner: &dyn Fn()) {
                 (&format!("  {:<10}", name), WHITE),
                 (host, GRAY),
                 (why, YELLOW),
-                (&format!("  (0/3 ok)"), GRAY),
+                ("  (0/3 ok)", GRAY),
             ]);
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -165,7 +168,10 @@ pub fn ping_all(banner: &dyn Fn()) {
         let s = format!("  {}/{} reachable - some blocked?", ok_total, total);
         write_parts(&[("  SUMMARY:", CYAN), (&s, YELLOW)]);
     } else {
-        let s = format!("  {}/{} reachable - no network / all blocked", ok_total, total);
+        let s = format!(
+            "  {}/{} reachable - no network / all blocked",
+            ok_total, total
+        );
         write_parts(&[("  SUMMARY:", CYAN), (&s, RED)]);
     }
 }
@@ -180,11 +186,7 @@ pub fn run_ping_menu(banner: &dyn Fn()) {
         for (i, (name, host)) in PING_SITES.iter().enumerate() {
             menu_row(
                 &(i + 1).to_string(),
-                &[
-                    (&name.to_uppercase(), WHITE),
-                    (host, WHITE),
-                    ("ping", CYAN),
-                ],
+                &[(&name.to_uppercase(), WHITE), (host, WHITE), ("ping", CYAN)],
             );
         }
         menu_row("all", &[("ping all at once", CYAN)]);

@@ -11,8 +11,8 @@ mod update;
 mod win;
 mod zapret;
 
-use std::sync::atomic::Ordering;
 use state::*;
+use std::sync::atomic::Ordering;
 
 pub(crate) fn auto_launch(p: &P) {
     let last = match read_last_cfg(p) {
@@ -20,10 +20,10 @@ pub(crate) fn auto_launch(p: &P) {
         None => return,
     };
     let vals = get_last_values(p);
-    if last.zapretRunning && !vals.bat.is_empty() && std::path::Path::new(&vals.bat).exists() {
+    if last.zapret_running && !vals.bat.is_empty() && std::path::Path::new(&vals.bat).exists() {
         let _ = zapret::start_zapret(p, &std::path::PathBuf::from(&vals.bat));
     }
-    if last.tgproxyRunning {
+    if last.tgproxy_running {
         let (h, port, secret) = current_tg_identity(p);
         let _ = tgproxy::start_tgproxy(p, &h, port, &secret);
     }
@@ -105,11 +105,13 @@ fn main() {
     let root = match discover_root() {
         Some(r) => r,
         None => {
-            gui::msg_box(
-                "UNLOCK INTERNET",
-                "layout not found: put 'zapret' and 'tgproxy' folders in the same folder as this .exe,\nor set UNLOCK_ROOT to the folder that contains them.",
-                0x10,
-            );
+            if !headless {
+                gui::msg_box(
+                    "UNLOCK INTERNET",
+                    "layout not found: put 'zapret' and 'tgproxy' folders in the same folder as this .exe,\nor set UNLOCK_ROOT to the folder that contains them.",
+                    0x10,
+                );
+            }
             std::process::exit(1);
         }
     };

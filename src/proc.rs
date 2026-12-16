@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
+use crate::win::CREATE_NO_WINDOW;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use crate::win::CREATE_NO_WINDOW;
 
 pub static HEADLESS: AtomicBool = AtomicBool::new(false);
 
@@ -77,11 +77,11 @@ pub fn tgws_pids() -> Vec<u32> {
     out.lines().filter_map(|l| l.trim().parse().ok()).collect()
 }
 
+use crate::ui::add_log;
+use crate::ui::{GRAY, RED};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Command as Cmd;
-use crate::ui::add_log;
-use crate::ui::{GRAY, RED};
 
 pub fn spawn_logged(
     program: &str,
@@ -109,11 +109,9 @@ pub fn spawn_logged(
     if let Some(so) = child.stdout.take() {
         let tag = tag.to_string();
         std::thread::spawn(move || {
-            for line in BufReader::new(so).lines() {
-                if let Ok(l) = line {
-                    if !l.trim().is_empty() {
-                        add_log(&format!("[{}] {}", tag, l), GRAY);
-                    }
+            for l in BufReader::new(so).lines().map_while(Result::ok) {
+                if !l.trim().is_empty() {
+                    add_log(&format!("[{}] {}", tag, l), GRAY);
                 }
             }
         });
@@ -121,11 +119,9 @@ pub fn spawn_logged(
     if let Some(se) = child.stderr.take() {
         let tag = tag.to_string();
         std::thread::spawn(move || {
-            for line in BufReader::new(se).lines() {
-                if let Ok(l) = line {
-                    if !l.trim().is_empty() {
-                        add_log(&format!("[{}!] {}", tag, l), RED);
-                    }
+            for l in BufReader::new(se).lines().map_while(Result::ok) {
+                if !l.trim().is_empty() {
+                    add_log(&format!("[{}!] {}", tag, l), RED);
                 }
             }
         });

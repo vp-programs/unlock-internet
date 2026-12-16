@@ -88,7 +88,10 @@ pub fn ensure_python() -> Option<String> {
             return Some(c.to_string());
         }
     }
-    write_c("   [!] python not found — starting automatic install...", YELLOW);
+    write_c(
+        "   [!] python not found — starting automatic install...",
+        YELLOW,
+    );
     if have_cmd("winget") {
         write_c("   winget install Python.Python.3.12 (silent) ...", CYAN);
         let st = std::process::Command::new("winget")
@@ -132,7 +135,10 @@ pub fn ensure_python() -> Option<String> {
     let result: Result<(), String> = (|| {
         write_c(&format!("   downloading {} (~25 MB) ...", ver), CYAN);
         download_file(&url, &tmp)?;
-        write_c("   running installer (/quiet InstallAllUsers=1 PrependPath=1) ...", CYAN);
+        write_c(
+            "   running installer (/quiet InstallAllUsers=1 PrependPath=1) ...",
+            CYAN,
+        );
         let st = std::process::Command::new(&tmp)
             .args([
                 "/quiet",
@@ -171,7 +177,10 @@ pub fn ensure_pip_module(py: &str, module: &str) {
     if ok {
         return;
     }
-    write_c(&format!("   [!] module '{}' missing — pip install...", module), YELLOW);
+    write_c(
+        &format!("   [!] module '{}' missing — pip install...", module),
+        YELLOW,
+    );
     let (_, pipok) = run_capture(py, &["-m", "pip", "--version"]);
     if !pipok {
         write_c("   pip not present — running ensurepip ...", YELLOW);
@@ -179,7 +188,14 @@ pub fn ensure_pip_module(py: &str, module: &str) {
     }
     let (_, ok2) = run_capture(
         py,
-        &["-m", "pip", "install", "--quiet", "--disable-pip-version-check", module],
+        &[
+            "-m",
+            "pip",
+            "install",
+            "--quiet",
+            "--disable-pip-version-check",
+            module,
+        ],
     );
     if ok2 {
         write_c(&format!("   [ok] {} installed", module), GREEN);
@@ -241,7 +257,10 @@ pub fn start_tgproxy(p: &P, host: &str, port: u16, secret: &Option<String>) -> b
             args.push(s.clone());
         }
     }
-    write_c(&format!("   starting tg-ws-proxy at {}:{}", host, port), BLUE);
+    write_c(
+        &format!("   starting tg-ws-proxy at {}:{}", host, port),
+        BLUE,
+    );
     match spawn_logged(&py, &args, Some(&p.tgproxy), "tgproxy") {
         Ok(pid) => {
             *tgp_slot().lock().unwrap() = Some(SvcRec {
@@ -278,7 +297,10 @@ pub fn stop_tgproxy(p: &P) {
     let mut killed = 0;
     for pid in pids {
         kill_pid(pid);
-        write_c(&format!("   killed external tg-proxy (pid {})", pid), YELLOW);
+        write_c(
+            &format!("   killed external tg-proxy (pid {})", pid),
+            YELLOW,
+        );
         killed += 1;
     }
     if killed == 0 {
@@ -288,7 +310,10 @@ pub fn stop_tgproxy(p: &P) {
     let (dh, dp) = tg_defaults(p);
     if let Some(lpid) = crate::win::tcp_listener_pid(dp) {
         kill_pid(lpid);
-        write_c(&format!("   killed listener on port {} (pid {})", dp, lpid), YELLOW);
+        write_c(
+            &format!("   killed listener on port {} (pid {})", dp, lpid),
+            YELLOW,
+        );
         std::thread::sleep(Duration::from_millis(300));
     }
     if tgproxy_running(p, &dh, dp) {
@@ -342,7 +367,10 @@ pub fn diagnose_tgproxy(p: &P) {
         }
     }
     if !missed.is_empty() {
-        write_c(&format!("   [X] MISSING MODULES: {}", missed.join(", ")), RED);
+        write_c(
+            &format!("   [X] MISSING MODULES: {}", missed.join(", ")),
+            RED,
+        );
         write_c(
             &format!("      run:  {} -m pip install {}", py, missed.join(" ")),
             YELLOW,

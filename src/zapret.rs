@@ -24,10 +24,10 @@ pub fn get_game_filter(p: &P) -> String {
         .map(|s| s.lines().next().unwrap_or("").trim().to_lowercase())
         .unwrap_or_default();
     match m.as_str() {
-        "all" => "enabled (TCP+UDP)".into(),
-        "tcp" => "enabled (TCP)".into(),
-        "udp" => "enabled (UDP)".into(),
-        _ => "enabled".into(),
+        "all" => "(TCP+UDP)".into(),
+        "tcp" => "(TCP)".into(),
+        "udp" => "(UDP)".into(),
+        _ => "(TCP+UDP)".into(),
     }
 }
 
@@ -74,15 +74,11 @@ pub fn set_ipset(p: &P, mode: &str) -> bool {
         "any" => {
             let _ = std::fs::write(&f, "");
         }
-        "loaded" => {
-            if bak.exists() {
-                if f.exists() {
-                    let _ = std::fs::remove_file(&f);
-                }
-                let _ = std::fs::rename(&bak, &f);
-            } else {
-                return false;
+        "loaded" if bak.exists() => {
+            if f.exists() {
+                let _ = std::fs::remove_file(&f);
             }
+            let _ = std::fs::rename(&bak, &f);
         }
         _ => return false,
     }
@@ -117,10 +113,9 @@ pub fn read_zapret_profile(p: &P, bat: &Path) -> Result<Vec<String>, String> {
         .lines()
         .map(|l| {
             let t = l.trim_end();
-            if t.ends_with('^') {
-                t[..t.len() - 1].trim().to_string()
-            } else {
-                t.trim().to_string()
+            match t.strip_suffix('^') {
+                Some(stripped) => stripped.trim().to_string(),
+                None => t.trim().to_string(),
             }
         })
         .collect();
@@ -184,6 +179,11 @@ pub fn read_zapret_profile(p: &P, bat: &Path) -> Result<Vec<String>, String> {
         t = t.replace("%BIN%", &bin_subst);
         t = t.replace("%GameFilterTCP%", &gtcp);
         t = t.replace("%GameFilterUDP%", &gudp);
+        // The bat wraps paths in quotes for cmd.exe; Rust's args() re-escapes
+        // those quotes so winws would receive literal `"` in the path and fail
+        // to open the file. Strip them — args() re-quotes paths containing
+        // spaces, matching what the bat's `start` command delivers to winws.
+        t = t.replace('"', "");
         out.push(t);
     }
     if out.is_empty() {
@@ -227,7 +227,10 @@ pub fn start_zapret(p: &P, bat: &Path) -> bool {
             &format!("   [X] winws.exe not found: {}", winws.display()),
             RED,
         );
-        write_c("      Run as Administrator + extracted distribution required.", YELLOW);
+        write_c(
+            "      Run as Administrator + extracted distribution required.",
+            YELLOW,
+        );
         return false;
     }
     let args = match read_zapret_profile(p, bat) {
@@ -238,7 +241,12 @@ pub fn start_zapret(p: &P, bat: &Path) -> bool {
         }
     };
     write_c(&format!("   starting winws.exe: {} args", args.len()), BLUE);
-    match spawn_logged(&winws.to_string_lossy(), &args, Some(&p.zapret_bin), "zapret") {
+    match spawn_logged(
+        &winws.to_string_lossy(),
+        &args,
+        Some(&p.zapret_bin),
+        "zapret",
+    ) {
         Ok(pid) => {
             *zap_slot().lock().unwrap() = Some(SvcRec {
                 pid,
@@ -254,7 +262,10 @@ pub fn start_zapret(p: &P, bat: &Path) -> bool {
         }
         Err(e) => {
             write_c(&format!("   [X] failed to start: {}", e), RED);
-            write_c("      WinDivert requires Administrator. Run launcher elevated.", YELLOW);
+            write_c(
+                "      WinDivert requires Administrator. Run launcher elevated.",
+                YELLOW,
+            );
             false
         }
     }
@@ -276,7 +287,10 @@ pub fn stop_zapret(p: &P) {
                 kill_pid(rec.pid);
             }
         }
-        write_c(&format!("   killed {} winws.exe (including external)", n), YELLOW);
+        write_c(
+            &format!("   killed {} winws.exe (including external)", n),
+            YELLOW,
+        );
         add_log(&format!("[mgr] killed {} winws.exe", n), YELLOW);
     } else {
         write_c("   winws.exe: none", GRAY);
@@ -332,7 +346,10 @@ pub fn replace_active_fakes(p: &P) {
     fakes.sort();
     if fakes.is_empty() {
         write_c("   [X] no .bin fake files in bin\\", RED);
-        write_c("      (download a zapret release that ships fake .bin files)", YELLOW);
+        write_c(
+            "      (download a zapret release that ships fake .bin files)",
+            YELLOW,
+        );
         pause_back();
         return;
     }
@@ -357,8 +374,14 @@ pub fn replace_active_fakes(p: &P) {
     loop {
         println!();
         write_c("   Fake types:", CYAN);
-        write_c(&format!("    1. Discord UDP     (current: {})", cur_disc), WHITE);
-        write_c(&format!("    2. GameFilter UDP  (current: {})", cur_game), WHITE);
+        write_c(
+            &format!("    1. Discord UDP     (current: {})", cur_disc),
+            WHITE,
+        );
+        write_c(
+            &format!("    2. GameFilter UDP  (current: {})", cur_game),
+            WHITE,
+        );
         write_c("   Fake files:", CYAN);
         for (i, f) in fakes.iter().enumerate() {
             write_c(
@@ -509,8 +532,10 @@ pub fn diagnose_zapret(p: &P) {
         write_c("   [ok] TCP timestamps: enabled", GREEN);
     } else {
         write_c("   [?] TCP timestamps disabled — enabling...", YELLOW);
-        let (_, ok) =
-            run_capture("netsh", &["interface", "tcp", "set", "global", "timestamps=enabled"]);
+        let (_, ok) = run_capture(
+            "netsh",
+            &["interface", "tcp", "set", "global", "timestamps=enabled"],
+        );
         if ok {
             write_c("   [ok] TCP timestamps enabled", GREEN);
         } else {
@@ -547,9 +572,16 @@ pub fn diagnose_zapret(p: &P) {
         "winws1",
         "winws2",
     ];
-    let found: Vec<&str> = conflicts.iter().copied().filter(|c| all_svc.contains(c)).collect();
+    let found: Vec<&str> = conflicts
+        .iter()
+        .copied()
+        .filter(|c| all_svc.contains(c))
+        .collect();
     if !found.is_empty() {
-        write_c(&format!("   [X] conflicting service(s): {}", found.join(", ")), RED);
+        write_c(
+            &format!("   [X] conflicting service(s): {}", found.join(", ")),
+            RED,
+        );
     } else {
         write_c("   [ok] no conflicting bypass services", GREEN);
     }
@@ -570,9 +602,15 @@ pub fn diagnose_zapret(p: &P) {
     }
     let root_str = p.zapret.to_string_lossy().to_string();
     if root_str.contains("OneDrive") {
-        write_c("   [X] zapret is in a OneDrive folder — move to e.g. C:\\zapret", RED);
+        write_c(
+            "   [X] zapret is in a OneDrive folder — move to e.g. C:\\zapret",
+            RED,
+        );
     }
-    if root_str.chars().any(|c| c >= '\u{0400}' && c <= '\u{04FF}') {
+    if root_str
+        .chars()
+        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))
+    {
         write_c(
             "   [?] zapret path has Cyrillic characters — may break some tools",
             YELLOW,

@@ -11,6 +11,7 @@ extern "system" {
     fn SetConsoleMode(h: isize, mode: u32) -> i32;
     fn SetConsoleTitleW(lp: *const u16) -> i32;
     fn GetCurrentProcess() -> isize;
+    fn GetCurrentProcessId() -> u32;
     fn OpenProcess(desired: u32, inherit: i32, pid: u32) -> isize;
     fn GetExitCodeProcess(h: isize, code: *mut u32) -> i32;
     fn CloseHandle(h: isize) -> i32;
@@ -31,6 +32,91 @@ struct MibTcpRowOwnerPid {
 struct MibTcpTableOwnerPid {
     num_rows: u32,
     first: MibTcpRowOwnerPid,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn EnumWindows(cb: Option<extern "system" fn(isize, isize) -> i32>, lparam: isize) -> i32;
+    fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+    fn IsWindowVisible(h: isize) -> i32;
+    fn GetWindowTextW(h: isize, buf: *mut u16, n: i32) -> i32;
+    fn GetWindowRect(h: isize, r: *mut Rect) -> i32;
+    fn GetClientRect(h: isize, r: *mut Rect) -> i32;
+    fn SetWindowPos(h: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+}
+
+/// HWND of this process's visible main window whose title starts with
+/// "UNLOCK INTERNET", or 0 when there is none.
+pub fn find_own_main_window() -> isize {
+    let pid = unsafe { GetCurrentProcessId() };
+    extern "system" fn cb(h: isize, lparam: isize) -> i32 {
+        let pid = lparam as u32;
+        let mut wp = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(h, &mut wp);
+            if wp != pid || IsWindowVisible(h) == 0 {
+                return 1;
+            }
+            let mut buf = [0u16; 64];
+            let n = GetWindowTextW(h, buf.as_mut_ptr(), 63);
+            if n <= 0 {
+                return 1;
+            }
+            let title = String::from_utf16_lossy(&buf[..n as usize]);
+            if title.starts_with("UNLOCK INTERNET") {
+                FOUND.with(|f| f.set(h));
+                return 0;
+            }
+        }
+        1
+    }
+    thread_local! {
+        static FOUND: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+    unsafe {
+        EnumWindows(Some(cb), pid as isize);
+    }
+    FOUND.with(|f| f.get())
+}
+
+/// Resize `hwnd` so its client area is `cw` x `ch` pixels.
+pub fn set_client_size(hwnd: isize, cw: i32, ch: i32) -> bool {
+    let zero = Rect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let mut wr = zero;
+    let mut cr = zero;
+    unsafe {
+        if GetWindowRect(hwnd, &mut wr) == 0 || GetClientRect(hwnd, &mut cr) == 0 {
+            return false;
+        }
+        let dw = (wr.right - wr.left) - (cr.right - cr.left);
+        let dh = (wr.bottom - wr.top) - (cr.bottom - cr.top);
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOZORDER: u32 = 0x0004;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            cw + dw,
+            ch + dh,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+    }
 }
 
 #[link(name = "iphlpapi")]
@@ -83,7 +169,10 @@ pub fn tcp_listener_pid(port: u16) -> Option<u32> {
     }
     let tbl = unsafe { &*(buf.as_ptr() as *const MibTcpTableOwnerPid) };
     let rows = unsafe {
-        std::slice::from_raw_parts(&tbl.first as *const MibTcpRowOwnerPid, tbl.num_rows as usize)
+        std::slice::from_raw_parts(
+            &tbl.first as *const MibTcpRowOwnerPid,
+            tbl.num_rows as usize,
+        )
     };
     for r in rows {
         if r.state != MIB_TCP_STATE_LISTEN {
@@ -159,7 +248,13 @@ fn token_elevation() -> bool {
             return false;
         }
         let mut info = [0u8; 16];
-        let ok = GetTokenInformation(token, 20, info.as_mut_ptr() as *mut _, 16, std::ptr::null_mut());
+        let ok = GetTokenInformation(
+            token,
+            20,
+            info.as_mut_ptr() as *mut _,
+            16,
+            std::ptr::null_mut(),
+        );
         CloseHandle(token);
         ok != 0 && u32::from_ne_bytes([info[0], info[1], info[2], info[3]]) == 1
     }
@@ -178,13 +273,25 @@ pub fn token_diag() -> String {
         ));
         if r1 != 0 {
             let mut info = [0u8; 64];
-            let r2 = GetTokenInformation(token, 20, info.as_mut_ptr() as *mut _, 64, std::ptr::null_mut());
+            let r2 = GetTokenInformation(
+                token,
+                20,
+                info.as_mut_ptr() as *mut _,
+                64,
+                std::ptr::null_mut(),
+            );
             let e2 = GetLastError();
             s.push_str(&format!(
                 "TokenElevation(20): {r2} (err {e2}) first8={:02x?}\n",
                 &info[..8]
             ));
-            let r3 = GetTokenInformation(token, 8, info.as_mut_ptr() as *mut _, 64, std::ptr::null_mut());
+            let r3 = GetTokenInformation(
+                token,
+                8,
+                info.as_mut_ptr() as *mut _,
+                64,
+                std::ptr::null_mut(),
+            );
             let e3 = GetLastError();
             s.push_str(&format!("TokenType(8): {r3} (err {e3})\n"));
             CloseHandle(token);

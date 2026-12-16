@@ -25,3 +25,11 @@ desktop.ini
 
 # rust build artifacts
 target/
+
+# installer outputs (rebuilt by installer\build-installer.ps1)
+dist/
+installer/build/
+
+# zapret runtime state / updater cache
+zapret/utils/*.enabled
+zapret/versions/

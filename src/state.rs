@@ -6,8 +6,8 @@ use std::time::SystemTime;
 use winreg::enums::*;
 use winreg::RegKey;
 
-use crate::ui::{add_log, write_c, CYAN, GRAY, RED, YELLOW};
 use crate::proc::{proc_running, svc_running};
+use crate::ui::{add_log, write_c, CYAN, GRAY, RED, YELLOW};
 
 pub struct SvcRec {
     pub pid: u32,
@@ -63,7 +63,11 @@ pub fn discover_root() -> Option<PathBuf> {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            cands.push(dir.to_path_buf());
+            let mut c = Some(dir.to_path_buf());
+            while let Some(d) = c {
+                cands.push(d.clone());
+                c = d.parent().map(|p| p.to_path_buf());
+            }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
@@ -80,7 +84,10 @@ pub fn discover_root() -> Option<PathBuf> {
         }
         seen.push(c.clone());
         let ok = c.join("zapret").join("bin").join("winws.exe").exists()
-            && c.join("tgproxy").join("proxy").join("tg_ws_proxy.py").exists();
+            && c.join("tgproxy")
+                .join("proxy")
+                .join("tg_ws_proxy.py")
+                .exists();
         if ok {
             return Some(c);
         }
@@ -139,18 +146,18 @@ pub fn get_tgproxy_version(p: &P) -> String {
 
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 pub struct LastCfg {
-    #[serde(default)]
-    pub zapretBat: String,
+    #[serde(default, rename = "zapretBat")]
+    pub zapret_bat: String,
     #[serde(default)]
     pub host: String,
     #[serde(default)]
     pub port: u16,
     #[serde(default)]
     pub secret: Option<String>,
-    #[serde(default)]
-    pub zapretRunning: bool,
-    #[serde(default)]
-    pub tgproxyRunning: bool,
+    #[serde(default, rename = "zapretRunning")]
+    pub zapret_running: bool,
+    #[serde(default, rename = "tgproxyRunning")]
+    pub tgproxy_running: bool,
 }
 
 pub fn read_last_cfg(p: &P) -> Option<LastCfg> {
@@ -168,13 +175,21 @@ pub fn save_last_cfg(
     t_on: bool,
 ) {
     let cfg = LastCfg {
-        zapretBat: bat.to_string(),
+        zapret_bat: bat.to_string(),
         host: host.to_string(),
         port,
         secret: secret.clone(),
-        zapretRunning: z_on,
-        tgproxyRunning: t_on,
+        zapret_running: z_on,
+        tgproxy_running: t_on,
     };
+    if let Ok(json) = serde_json::to_string(&cfg) {
+        let _ = std::fs::write(&p.last_cfg, json);
+    }
+}
+
+pub fn set_zapret_bat(p: &P, bat: &str) {
+    let mut cfg = read_last_cfg(p).unwrap_or_default();
+    cfg.zapret_bat = bat.to_string();
     if let Ok(json) = serde_json::to_string(&cfg) {
         let _ = std::fs::write(&p.last_cfg, json);
     }
@@ -193,7 +208,7 @@ pub fn get_last_values(p: &P) -> LastVals {
     let bat_name = la
         .as_ref()
         .map(|c| {
-            Path::new(&c.zapretBat)
+            Path::new(&c.zapret_bat)
                 .file_name()
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_default()
@@ -286,13 +301,7 @@ pub fn current_tg_identity(p: &P) -> (String, u16, Option<String>) {
     (h, port, tg_secret(p))
 }
 
-pub fn save_current_runtime(
-    p: &P,
-    bat: &str,
-    host: &str,
-    port: u16,
-    secret: &Option<String>,
-) {
+pub fn save_current_runtime(p: &P, bat: &str, host: &str, port: u16, secret: &Option<String>) {
     let z_on = zapret_running();
     let t_on = crate::tgproxy::tgproxy_running(p, host, port);
     save_last_cfg(p, bat, host, port, secret, z_on, t_on);
@@ -324,10 +333,7 @@ fn autostart_key(write: bool) -> Option<RegKey> {
         KEY_READ
     };
     RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Run",
-            flags,
-        )
+        .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", flags)
         .ok()
 }
 

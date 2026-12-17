@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
 title Unlock Internet - Setup
 
@@ -16,11 +16,24 @@ taskkill /F /IM unlock-internet.exe >nul 2>&1
 
 if not exist "%DEST%" mkdir "%DEST%"
 
-tar -xzf "%SRC%dist.tar.gz" -C "%DEST%"
-if errorlevel 1 (
-    echo   [X] failed to unpack files
-    pause
-    exit /b 1
+if exist "%SRC%dist.tar.gz" (
+    tar -xzf "%SRC%dist.tar.gz" -C "%DEST%"
+    if errorlevel 1 (
+        echo   [X] failed to unpack files
+        pause
+        exit /b 1
+    )
+) else (
+    set "EXE=%SRC%..\target\release\unlock-internet.exe"
+    if not exist "!EXE!" (
+        echo   [X] unlock-internet.exe not found: run cargo build --release first
+        pause
+        exit /b 1
+    )
+    robocopy "%SRC%..\zapret" "%DEST%\zapret" /e /i /y /njr /nfl /ndl /xd versions /xf *.enabled *.log *.pid *.tmp *.flag >nul
+    robocopy "%SRC%..\tgproxy" "%DEST%\tgproxy" /e /i /y /njr /nfl /ndl /xd __pycache__ /xf *.pyc >nul
+    copy /y "%SRC%..\icon.ico" "%DEST%\" >nul
+    copy /y "!EXE!" "%DEST%\" >nul
 )
 
 if not exist "%DEST%\unlock-internet.exe" (

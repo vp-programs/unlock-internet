@@ -23,8 +23,11 @@ desktop.ini
 .vscode/
 .idea/
 
-# rust build artifacts
-target/
+# rust build artifacts (only the release exe is distributed from the repo)
+target/*
+!target/release/
+target/release/*
+!target/release/unlock-internet.exe
 
 # installer outputs (rebuilt by installer\build-installer.ps1)
 dist/

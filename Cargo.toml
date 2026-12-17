@@ -12,6 +12,9 @@ sha2 = "0.10"
 eframe = "0.38"
 egui = "0.38"
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [profile.release]
 opt-level = "z"
 lto = true

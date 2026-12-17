@@ -59,8 +59,11 @@ fn action_color(act: &Action) -> egui::Color32 {
     match act {
         Action::StartZapret | Action::StartTgp => DOT_GREEN,
         Action::StopZapret | Action::StopTgp | Action::StopAll => BTN_RED,
-        Action::DiagZ | Action::DiagT | Action::Tests | Action::Ping => BTN_CYAN,
+        Action::DiagZ | Action::DiagT | Action::Tests | Action::Ping | Action::StatusZ => BTN_CYAN,
         Action::ToggleUpd | Action::UpdateZ | Action::UpdateUI => AMBER,
+        Action::ReplaceFakes | Action::UpdateIpset | Action::UpdateHosts => AMBER,
+        Action::InstallService => DOT_GREEN,
+        Action::RemoveService => BTN_RED,
         _ => TEXT_NORMAL,
     }
 }
@@ -80,6 +83,11 @@ pub enum Action {
     CycleIpset,
     ToggleUpd,
     ReplaceFakes,
+    StatusZ,
+    InstallService,
+    RemoveService,
+    UpdateIpset,
+    UpdateHosts,
     UacMin,
     DiagZ,
     DiagT,
@@ -511,6 +519,38 @@ fn run_action(act: &Action, p: &P, shared: &Arc<GuiShared>) {
         Action::ReplaceFakes => {
             replace_fakes_auto(p);
         }
+        Action::StatusZ => {
+            check_status(p);
+        }
+        Action::InstallService => {
+            let sp = shared
+                .strategy
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let bat = if sp.is_empty() {
+                get_last_values(p).bat
+            } else {
+                sp
+            };
+            let bp = std::path::Path::new(&bat);
+            if !bp.exists() {
+                write_c("[X] strategy bat not found, pick STRATEGY first", RED);
+            } else if install_service(p, bp) {
+                write_c("[ok] zapret service installed and started", GREEN);
+            } else {
+                write_c("[X] service install failed (admin rights required?)", RED);
+            }
+        }
+        Action::RemoveService => {
+            remove_service(p);
+        }
+        Action::UpdateIpset => {
+            update_ipset(p);
+        }
+        Action::UpdateHosts => {
+            update_hosts();
+        }
         Action::UacMin => {
             if set_uac_min() {
                 write_c("[ok] UAC prompts minimized", GREEN);
@@ -636,16 +676,18 @@ fn worker(p: P, shared: Arc<GuiShared>, rx: Receiver<Action>) {
 fn tab_buttons(tab: Tab) -> Vec<(&'static str, Action)> {
     match tab {
         Tab::Zapret => vec![
-            ("START ZAPRET", Action::StartZapret),
-            ("STOP ZAPRET", Action::StopZapret),
             ("ZAPRET TESTS", Action::Tests),
             ("DIAGNOSE ZAPRET", Action::DiagZ),
             ("AUTO-UPDATE CHECK", Action::ToggleUpd),
             ("UPDATE ZAPRET", Action::UpdateZ),
+            ("REPLACE FAKES", Action::ReplaceFakes),
+            ("UPDATE IPSET", Action::UpdateIpset),
+            ("UPDATE HOSTS", Action::UpdateHosts),
+            ("SERVICE STATUS", Action::StatusZ),
+            ("INSTALL SERVICE", Action::InstallService),
+            ("REMOVE SERVICE", Action::RemoveService),
         ],
         Tab::TgProxy => vec![
-            ("START TG-PROXY", Action::StartTgp),
-            ("STOP TG-PROXY", Action::StopTgp),
             ("DIAGNOSE TG-PROXY", Action::DiagT),
             ("PING RESOURCES", Action::Ping),
         ],
@@ -653,7 +695,7 @@ fn tab_buttons(tab: Tab) -> Vec<(&'static str, Action)> {
             ("AUTOSTART", Action::ToggleAuto),
             ("STOP EVERYTHING", Action::StopAll),
             ("UAC MINIMIZE", Action::UacMin),
-            ("UPDATE UNLOCK INTERNET", Action::UpdateUI),
+            ("UPDATE APP", Action::UpdateUI),
         ],
     }
 }
@@ -670,8 +712,8 @@ fn draw_wire_planet(painter: &egui::Painter, rect: egui::Rect) {
     let tilt: f32 = -0.3;
     let (sr, cr) = (rot.sin(), rot.cos());
     let (st, ct) = (tilt.sin(), tilt.cos());
-    let front = egui::Color32::from_rgba_unmultiplied(235, 238, 245, 255);
-    let back = egui::Color32::from_rgba_unmultiplied(160, 165, 180, 100);
+    let front = egui::Color32::from_rgba_unmultiplied(205, 209, 220, 175);
+    let back = egui::Color32::from_rgba_unmultiplied(115, 119, 132, 70);
     let proj = |p: (f32, f32, f32)| -> (egui::Pos2, f32) {
         let xr = p.0 * cr + p.2 * sr;
         let zr = -p.0 * sr + p.2 * cr;
@@ -784,6 +826,7 @@ struct UnlockApp {
     lines: Vec<String>,
     tab: Tab,
     show_log: bool,
+    size_set: bool,
 }
 
 impl UnlockApp {
@@ -793,6 +836,7 @@ impl UnlockApp {
             lines: Vec::new(),
             tab: Tab::Zapret,
             show_log: true,
+            size_set: false,
         }
     }
 }
@@ -868,14 +912,9 @@ impl eframe::App for UnlockApp {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         egui::CentralPanel::default().show(ui, |ui| {
-            const PLANET: f32 = 72.0;
+            const PLANET: f32 = 56.0;
             let content_top = ui.cursor().min.y;
             let full = ui.available_rect_before_wrap();
-            let pr = egui::Rect::from_two_pos(
-                egui::pos2(full.max.x - PLANET, full.min.y),
-                egui::pos2(full.max.x, full.min.y + PLANET),
-            );
-            draw_wire_planet(ui.painter(), pr);
             ui.add(egui::Label::new(egui::WidgetText::concat(
                 ui,
                 vec![
@@ -888,43 +927,96 @@ impl eframe::App for UnlockApp {
                         .size(12.0),
                 ],
             )));
+            let pr = egui::Rect::from_min_size(
+                egui::pos2(full.max.x - PLANET, content_top),
+                egui::vec2(PLANET, PLANET),
+            );
+            draw_wire_planet(ui.painter(), pr);
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::WidgetText::concat(
-                ui,
-                vec![
-                    egui::RichText::new("● ZAPRET")
-                        .color(if z_on { DOT_GREEN } else { TEXT_MUTED })
-                        .size(12.0),
-                    egui::RichText::new(format!("    ● TG-PROXY :{}", t_port))
-                        .color(if t_on { DOT_GREEN } else { TEXT_MUTED })
-                        .size(12.0),
-                ],
-            )));
-            ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("STRATEGY:").color(TEXT_MUTED).size(12.0));
-                egui::ComboBox::from_id_salt("strategy_dd")
-                    .selected_text(strat.clone())
-                    .width(200.0)
-                    .show_ui(ui, |ui| {
-                        if strategies.is_empty() {
-                            ui.label(
-                                egui::RichText::new("no .bat profiles")
-                                    .color(TEXT_MUTED)
-                                    .size(12.0),
-                            );
-                        }
-                        for (name, path) in &strategies {
-                            if ui.selectable_label(name == &strat, name).clicked() && !busy {
-                                if name != &strat {
-                                    send_action(Action::SelectStrategy(path.clone()));
-                                }
-                                ui.close();
-                            }
-                        }
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let z_btn = ui.scope(|ui| {
+                    ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = if z_on {
+                        egui::Color32::from_rgb(21, 40, 28)
+                    } else {
+                        BG_BTN
+                    };
+                    ui.visuals_mut().widgets.hovered.weak_bg_fill = if z_on {
+                        egui::Color32::from_rgb(32, 62, 44)
+                    } else {
+                        egui::Color32::from_rgb(45, 48, 56)
+                    };
+                    ui.visuals_mut().widgets.active.weak_bg_fill = if z_on {
+                        egui::Color32::from_rgb(40, 80, 56)
+                    } else {
+                        egui::Color32::from_rgb(55, 58, 68)
+                    };
+                    ui.add(
+                        egui::Button::new(
+                            egui::RichText::new("● ZAPRET")
+                                .color(if z_on { DOT_GREEN } else { TEXT_MUTED })
+                                .strong()
+                                .size(12.0),
+                        )
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            if z_on { DOT_GREEN } else { BORDER },
+                        )),
+                    )
+                })
+                .inner;
+                if z_btn.clicked() && !busy {
+                    send_action(if z_on {
+                        Action::StopZapret
+                    } else {
+                        Action::StartZapret
                     });
+                }
+                let t_btn = ui.scope(|ui| {
+                    ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(10);
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = if t_on {
+                        egui::Color32::from_rgb(21, 40, 28)
+                    } else {
+                        BG_BTN
+                    };
+                    ui.visuals_mut().widgets.hovered.weak_bg_fill = if t_on {
+                        egui::Color32::from_rgb(32, 62, 44)
+                    } else {
+                        egui::Color32::from_rgb(45, 48, 56)
+                    };
+                    ui.visuals_mut().widgets.active.weak_bg_fill = if t_on {
+                        egui::Color32::from_rgb(40, 80, 56)
+                    } else {
+                        egui::Color32::from_rgb(55, 58, 68)
+                    };
+                    ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(format!("● TG-PROXY :{}", t_port))
+                                .color(if t_on { DOT_GREEN } else { TEXT_MUTED })
+                                .strong()
+                                .size(12.0),
+                        )
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            if t_on { DOT_GREEN } else { BORDER },
+                        )),
+                    )
+                })
+                .inner;
+                if t_btn.clicked() && !busy {
+                    send_action(if t_on {
+                        Action::StopTgp
+                    } else {
+                        Action::StartTgp
+                    });
+                }
             });
-            ui.add_space(4.0);
+            ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let p_cb = self.p.clone();
@@ -960,6 +1052,50 @@ impl eframe::App for UnlockApp {
                         .color(TEXT_MUTED)
                         .size(12.0),
                 );
+            });
+            ui.add_space(4.0);
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.noninteractive.bg_stroke =
+                    egui::Stroke::new(1.0, BORDER);
+                ui.separator();
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.selectable_value(&mut self.tab, Tab::Zapret, "ZAPRET");
+                ui.selectable_value(&mut self.tab, Tab::TgProxy, "TG-PROXY");
+                ui.selectable_value(&mut self.tab, Tab::System, "SETTINGS");
+            });
+            ui.add_space(4.0);
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.noninteractive.bg_stroke =
+                    egui::Stroke::new(1.0, BORDER);
+                ui.separator();
+            });
+            ui.add_space(4.0);
+            if self.tab == Tab::Zapret {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("STRATEGY:").color(TEXT_MUTED).size(12.0));
+                egui::ComboBox::from_id_salt("strategy_dd")
+                    .selected_text(strat.clone())
+                    .width(200.0)
+                    .show_ui(ui, |ui| {
+                        if strategies.is_empty() {
+                            ui.label(
+                                egui::RichText::new("no .bat profiles")
+                                    .color(TEXT_MUTED)
+                                    .size(12.0),
+                            );
+                        }
+                        for (name, path) in &strategies {
+                            if ui.selectable_label(name == &strat, name).clicked() && !busy {
+                                if name != &strat {
+                                    send_action(Action::SelectStrategy(path.clone()));
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -999,7 +1135,9 @@ impl eframe::App for UnlockApp {
                             }
                         }
                     });
-                ui.add_space(8.0);
+            });
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("IPSET:").color(TEXT_MUTED).size(12.0),
                 );
@@ -1015,13 +1153,7 @@ impl eframe::App for UnlockApp {
                         }
                     });
             });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.selectable_value(&mut self.tab, Tab::Zapret, "ZAPRET");
-                ui.selectable_value(&mut self.tab, Tab::TgProxy, "TG-PROXY");
-                ui.selectable_value(&mut self.tab, Tab::System, "SYSTEM");
-            });
+            }
             ui.add_space(8.0);
             let items = tab_buttons(self.tab);
             let rows_now = items.len().div_ceil(2);
@@ -1034,7 +1166,7 @@ impl eframe::App for UnlockApp {
                 .num_columns(2)
                 .spacing([8.0, 8.0])
                 .show(ui, |ui| {
-                    let bw = ((ui.available_width() - 8.0) / 2.0).clamp(150.0, 420.0);
+                    let bw = ((ui.available_width() - 8.0) / 2.0).clamp(120.0, 420.0);
                     for (i, (label, act)) in items.into_iter().enumerate() {
                         let c = action_color(&act);
                         let resp = ui.add(
@@ -1090,15 +1222,28 @@ impl eframe::App for UnlockApp {
                     ui.label(egui::RichText::new("READY").color(TEXT_MUTED));
                 }
             });
+            let content_h =
+                (log_row.response.rect.max.y - content_top + 20.0).round().max(220.0);
+            if !self.size_set {
+                self.size_set = true;
+                let h0 = if self.show_log {
+                    content_h + 300.0
+                } else {
+                    content_h
+                };
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    300.0, h0,
+                )));
+            }
             if log_toggled {
                 self.show_log = !self.show_log;
                 let h = if self.show_log {
-                    390.0
+                    content_h + 300.0
                 } else {
-                    (log_row.response.rect.max.y - content_top + 20.0).round().max(220.0)
+                    content_h
                 };
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                    410.0, h,
+                    300.0, h,
                 )));
             }
             if self.show_log {
@@ -1107,7 +1252,7 @@ impl eframe::App for UnlockApp {
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         for line in &self.lines {
-                            for chunk in wrap_chars(line, 56) {
+                            for chunk in wrap_chars(line, 40) {
                                 let parts = log_line_parts(&chunk);
                                 ui.add(egui::Label::new(egui::WidgetText::concat(ui, parts)).wrap());
                             }
@@ -1129,7 +1274,7 @@ pub fn run(p: P, rx: Receiver<Action>) {
 
     let viewport = egui::ViewportBuilder::default()
         .with_title("UNLOCK INTERNET 2.0")
-        .with_inner_size([410.0, 390.0]);
+        .with_inner_size([300.0, 450.0]);
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()

@@ -659,6 +659,161 @@ pub fn run_zapret_tests(p: &P) {
     pause_back();
 }
 
+pub fn check_status(p: &P) {
+    write_c("   :: STATUS", CYAN);
+    if svc_running("zapret") {
+        write_c("   zapret service: RUNNING", GREEN);
+    } else {
+        write_c("   zapret service: not running", GRAY);
+    }
+    if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"System\CurrentControlSet\Services\zapret")
+    {
+        let s: String = k.get_value("zapret-discord-youtube").unwrap_or_default();
+        if !s.is_empty() {
+            write_c(&format!("   strategy installed: {}", s), WHITE);
+        }
+    }
+    if svc_running("WinDivert") {
+        write_c("   WinDivert service: RUNNING", GREEN);
+    } else {
+        write_c("   WinDivert service: not running", GRAY);
+    }
+    let n = count_procs("winws.exe");
+    if n > 0 {
+        write_c(&format!("   winws.exe: RUNNING ({})", n), GREEN);
+    } else {
+        write_c("   winws.exe: NOT running", RED);
+    }
+    if p.zapret_bin.join("WinDivert64.sys").exists() {
+        write_c("   WinDivert64.sys: ok", GREEN);
+    } else {
+        write_c("   [X] WinDivert64.sys NOT found", RED);
+    }
+    write_c(
+        &format!(
+            "   game filter: {} / ipset: {} / auto-update: {}",
+            get_game_filter(p),
+            get_ipset_state(p),
+            if get_check_updates(p) { "on" } else { "off" }
+        ),
+        WHITE,
+    );
+}
+
+pub fn install_service(p: &P, bat: &Path) -> bool {
+    if !crate::win::is_admin() {
+        write_c("   [X] administrator privileges required", RED);
+        return false;
+    }
+    let args = match read_zapret_profile(p, bat) {
+        Ok(a) => a,
+        Err(e) => {
+            write_c(&format!("   [X] {}", e), RED);
+            return false;
+        }
+    };
+    let winws = p.zapret_bin.join("winws.exe");
+    if !winws.exists() {
+        write_c("   [X] winws.exe not found", RED);
+        return false;
+    }
+    let leaf = bat
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let tmp = std::env::temp_dir().join("unlock_install_svc.bat");
+    let body = format!(
+        "@echo off\r\nnet stop zapret >nul 2>&1\r\nsc delete zapret >nul 2>&1\r\nsc create zapret binPath= \"\\\"{}\\\" {}\" DisplayName= \"zapret\" start= auto\r\nsc description zapret \"Zapret DPI bypass software\"\r\nsc start zapret\r\nreg add \"HKLM\\System\\CurrentControlSet\\Services\\zapret\" /v zapret-discord-youtube /t REG_SZ /d \"{}\" /f\r\n",
+        winws.to_string_lossy(),
+        args.join(" "),
+        leaf
+    );
+    if std::fs::write(&tmp, body).is_err() {
+        return false;
+    }
+    let st = std::process::Command::new("cmd")
+        .args(["/c", &tmp.to_string_lossy()])
+        .status();
+    let _ = std::fs::remove_file(&tmp);
+    match st {
+        Ok(s) if s.success() => true,
+        _ => false,
+    }
+}
+
+pub fn remove_service(p: &P) {
+    let _ = p;
+    if svc_running("zapret") {
+        let _ = std::process::Command::new("sc").args(["stop", "zapret"]).status();
+    }
+    let _ = std::process::Command::new("sc").args(["delete", "zapret"]).status();
+    taskkill_image("winws.exe");
+    for sv in ["WinDivert", "WinDivert14"] {
+        if svc_running(sv) {
+            net_stop(sv);
+        }
+        let _ = std::process::Command::new("sc").args(["delete", sv]).status();
+    }
+    write_c(
+        "   zapret service removed (winws killed, WinDivert services deleted)",
+        YELLOW,
+    );
+}
+
+pub fn update_ipset(p: &P) -> bool {
+    let url = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/ipset-service.txt";
+    let dest = p.zapret.join("lists").join("ipset-all.txt");
+    match crate::tgproxy::download_file(url, &dest) {
+        Ok(n) => {
+            write_c(
+                &format!("[ok] ipset-all.txt updated ({:.1} KB)", n as f64 / 1024.0),
+                GREEN,
+            );
+            true
+        }
+        Err(e) => {
+            write_c(&format!("[X] ipset update failed: {}", e), RED);
+            false
+        }
+    }
+}
+
+pub fn update_hosts() {
+    let url = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/hosts";
+    let tmp = std::env::temp_dir().join("zapret_hosts.txt");
+    if crate::tgproxy::download_file(url, &tmp).is_err() {
+        write_c("[X] hosts download failed", RED);
+        return;
+    }
+    let hosts = Path::new(r"C:\Windows\System32\drivers\etc\hosts");
+    let lines = |path: &Path| -> Vec<String> {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect()
+    };
+    let new = lines(&tmp);
+    let old = lines(hosts);
+    let first = new.first().cloned().unwrap_or_default();
+    let last = new.last().cloned().unwrap_or_default();
+    if !first.is_empty() && old.contains(&first) && old.contains(&last) {
+        write_c("[ok] hosts file is up to date", GREEN);
+        let _ = std::fs::remove_file(&tmp);
+    } else {
+        write_c(
+            "[?] hosts file needs update - notepad opened with the new version",
+            YELLOW,
+        );
+        let _ = std::process::Command::new("notepad.exe").arg(&tmp).spawn();
+        let _ = std::process::Command::new("explorer.exe")
+            .args(["/select,", hosts.to_string_lossy().as_ref()])
+            .spawn();
+    }
+}
+
 pub fn set_uac_min() -> bool {
     if !crate::win::is_admin() {
         write_c("   [X] administrator privileges required", RED);

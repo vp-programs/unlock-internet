@@ -15,6 +15,7 @@ New-Item -ItemType Directory -Force -Path $build, $dist, $stage | Out-Null
 
 Copy-Item (Join-Path $root "target\release\unlock-internet.exe") (Join-Path $stage "unlock-internet.exe")
 Copy-Item (Join-Path $root "version.txt") (Join-Path $stage "version.txt")
+Copy-Item (Join-Path $root "icon.ico") (Join-Path $stage "icon.ico")
 robocopy (Join-Path $root "zapret") (Join-Path $stage "zapret") /E /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy zapret failed: $LASTEXITCODE" }
 robocopy (Join-Path $root "tgproxy") (Join-Path $stage "tgproxy") /E /NFL /NDL /NJH /NJS | Out-Null

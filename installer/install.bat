@@ -31,7 +31,7 @@ if not exist "%DEST%\unlock-internet.exe" (
 
 reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v UnlockInternet /t REG_SZ /d "\"%DEST%\unlock-internet.exe\" --autostart" /f >nul
 
-powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $sm=(Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Unlock Internet'); New-Item -ItemType Directory -Force -Path $sm | Out-Null; foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Unlock Internet.lnk'), (Join-Path $sm 'Unlock Internet.lnk'))) { $sc=$ws.CreateShortcut($p); $sc.TargetPath='%DEST%\unlock-internet.exe'; $sc.WorkingDirectory='%DEST%'; $sc.Save() }" >nul 2>&1
+powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $sm=(Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Unlock Internet'); New-Item -ItemType Directory -Force -Path $sm | Out-Null; foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Unlock Internet.lnk'), (Join-Path $sm 'Unlock Internet.lnk'))) { $sc=$ws.CreateShortcut($p); $sc.TargetPath='%DEST%\unlock-internet.exe'; $sc.WorkingDirectory='%DEST%'; $sc.IconLocation='%DEST%\icon.ico,0'; $sc.Save() }" >nul 2>&1
 
 echo   [ok] installed
 echo   [ok] autostart enabled
